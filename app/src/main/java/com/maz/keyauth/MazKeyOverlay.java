@@ -53,6 +53,8 @@ public final class MazKeyOverlay {
         void onVerified(MazKeyAuth.KeyInfo info);
         /** Key ran out while the app was open. The login card is shown again automatically. */
         void onExpired();
+        /** Card was closed with the X button without logging in. */
+        default void onCancelled() {}
     }
 
     /** How long the "Verified" message + timer stay visible before the card closes. */
@@ -63,6 +65,25 @@ public final class MazKeyOverlay {
         o.start();
         return o;
     }
+
+    /** Silent check only: no card unless showLogin() is called later (used by the launcher). */
+    public static MazKeyOverlay create(Activity activity, Listener listener) {
+        MazKeyOverlay o = new MazKeyOverlay(activity, listener);
+        o.autoCard = false;
+        o.start();
+        return o;
+    }
+
+    private boolean autoCard = true;
+
+    /** Open the login card (with a close button) if not logged in and not already open. */
+    public void showLogin() {
+        if (overlay != null || verified != null || chipInfo != null) return;
+        showCard("", "", MUTED);
+    }
+
+    public boolean isVerified() { return chipInfo != null; }
+
 
     // palette
     private static final int CARD = 0xFF000000;
@@ -109,9 +130,9 @@ public final class MazKeyOverlay {
             // silent re-check: card stays hidden unless the key no longer works
             MazKeyAuth.verify(act, saved, new MazKeyAuth.Callback() {
                 @Override public void onSuccess(MazKeyAuth.KeyInfo info) { afterVerified(info); }
-                @Override public void onError(String message) { showCard(saved, message, ERR); }
+                @Override public void onError(String message) { if (autoCard) showCard(saved, message, ERR); else if (listener != null) listener.onExpired(); }
             });
-        } else {
+        } else if (autoCard) {
             showCard("", "", MUTED);
         }
     }
@@ -154,6 +175,22 @@ public final class MazKeyOverlay {
         holder.addView(card, cp);
 
         buildCardContent(card);
+
+        TextView closeX = text("\u2715", 20, TEXT, true);
+        closeX.setGravity(Gravity.CENTER);
+        GradientDrawable cbg = new GradientDrawable();
+        cbg.setColor(0xCC1A0A0A);
+        cbg.setCornerRadius(dp(20));
+        cbg.setStroke(dp(1), RED_DIM);
+        closeX.setBackground(cbg);
+        FrameLayout.LayoutParams xp = new FrameLayout.LayoutParams(dp(40), dp(40));
+        xp.gravity = Gravity.TOP | Gravity.END;
+        xp.topMargin = dp(24);
+        xp.rightMargin = dp(24);
+        closeX.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dismissCard(); }
+        });
+        overlay.addView(closeX, xp);
 
         content.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
         input.setText(prefill);
@@ -441,6 +478,19 @@ public final class MazKeyOverlay {
         }).start();
     }
 
+    private void dismissCard() {
+        if (overlay == null || closing) return;
+        closing = true;
+        handler.removeCallbacks(cardTick);
+        overlay.animate().alpha(0f).setDuration(220).withEndAction(new Runnable() {
+            @Override public void run() {
+                removeCard();
+                closing = false;
+                if (listener != null) listener.onCancelled();
+            }
+        }).start();
+    }
+
     private void removeCard() {
         if (borderAnim != null) borderAnim.cancel();
         if (logoPulse != null) logoPulse.cancel();
@@ -467,11 +517,12 @@ public final class MazKeyOverlay {
         bg.setStroke(dp(1), RED_HOT);
         chip.setBackground(bg);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2);
-        lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        lp.bottomMargin = dp(28);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.topMargin = dp(36);
+        lp.leftMargin = dp(14);
         content.addView(chip, lp);
         chip.setAlpha(0f);
-        chip.setTranslationY(dp(20));
+        chip.setTranslationY(-dp(20));
         chip.animate().alpha(1f).translationY(0).setDuration(450).start();
         chipTick.run();
     }

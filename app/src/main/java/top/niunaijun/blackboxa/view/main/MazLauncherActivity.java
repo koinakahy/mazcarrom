@@ -8,9 +8,13 @@ import android.content.pm.PackageInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.text.Html;
+import android.widget.ScrollView;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.Log;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
@@ -49,8 +53,9 @@ import top.niunaijun.blackbox.entity.pm.InstallResult;
 public class MazLauncherActivity extends Activity {
     private static final String REAL_PKG = "com.miniclip.carrom";
     private static final String PLAY_URL = "https://play.google.com/store/apps/details?id=" + REAL_PKG;
-    private static final String RELEASE_API = "https://api.github.com/repos/koinakahy/leaguefixedstill/releases/tags/Carrom";
+    private static final String RELEASE_API = "https://api.github.com/repos/koinakahy/Nakrbwws/releases/tags/Carromm";
     private static final int USER = 0;
+    private static final String SHA256 = "1ec75c07820e820b2c9f9dec0d131bb172558aa69121743ed8dddb3fc8ae3556";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private TextView status;
@@ -59,85 +64,177 @@ public class MazLauncherActivity extends Activity {
     private volatile boolean verified = false;
     private volatile boolean busy = false;
 
+    private TextView stat;
+    private View dot;
+    private MazKeyOverlay keys;
+    private boolean pendingLaunch = false;
+
+    private File marker() { return new File(getFilesDir(), "maz_ok"); }
+    private void setMarker(boolean on) {
+        try { if (on) marker().createNewFile(); else marker().delete(); } catch (Exception ignored) {}
+    }
+
+    private GradientDrawable round(int color, int r) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color); g.setCornerRadius(dp(r));
+        return g;
+    }
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         byte[] logo = null;
         try (InputStream in = getAssets().open("maz_logo.jpg")) {
             ByteArrayOutputStream bo = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192]; int n;
-            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            copy(in, bo);
             logo = bo.toByteArray();
         } catch (Exception ignored) {}
         MazAssets.LOGO = logo;
+        setMarker(false);
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.BLACK);
+        root.setBackgroundColor(0xFF000000);
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setGravity(Gravity.CENTER);
-        int p = dp(24);
-        col.setPadding(p, p, p, p);
+        col.setPadding(dp(18), dp(78), dp(18), dp(30));
+        sv.addView(col, new ViewGroup.LayoutParams(-1, -2));
 
+        // header
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
         ImageView iv = new ImageView(this);
-        if (logo != null) {
-            Bitmap bm = BitmapFactory.decodeByteArray(logo, 0, logo.length);
-            iv.setImageBitmap(bm);
-        }
-        col.addView(iv, new LinearLayout.LayoutParams(dp(170), dp(170)));
-
+        if (logo != null) iv.setImageBitmap(BitmapFactory.decodeByteArray(logo, 0, logo.length));
+        head.addView(iv, new LinearLayout.LayoutParams(dp(64), dp(64)));
+        LinearLayout tc = new LinearLayout(this);
+        tc.setOrientation(LinearLayout.VERTICAL);
+        tc.setPadding(dp(12), 0, 0, 0);
         TextView title = new TextView(this);
-        title.setText("MAZ CARROM");
-        title.setTextColor(0xFFFF3B1F);
-        title.setTextSize(24);
+        title.setText(Html.fromHtml("MAZ<font color='#FF3B1F'>.CARROM</font>"));
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(28);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setGravity(Gravity.CENTER);
-        col.addView(title);
+        tc.addView(title);
+        TextView ver = new TextView(this);
+        ver.setText("v1.0.0");
+        ver.setTextColor(0xFF8A7A75);
+        ver.setTextSize(14);
+        tc.addView(ver);
+        head.addView(tc, new LinearLayout.LayoutParams(0, -2, 1f));
+        col.addView(head);
+
+        View line = new View(this);
+        line.setBackgroundColor(0xFF2A1A18);
+        LinearLayout.LayoutParams lnp = new LinearLayout.LayoutParams(-1, 2);
+        lnp.topMargin = dp(16);
+        col.addView(line, lnp);
+
+        // banner
+        LinearLayout ban = new LinearLayout(this);
+        ban.setOrientation(LinearLayout.VERTICAL);
+        ban.setGravity(Gravity.CENTER_VERTICAL);
+        ban.setPadding(dp(22), dp(24), dp(22), dp(24));
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFF2A0606, 0xFF7A1208, 0xFFE5420F});
+        bg.setCornerRadius(dp(24));
+        ban.setBackground(bg);
+        TextView bt = new TextView(this);
+        bt.setText("Play like a pro");
+        bt.setTextColor(Color.WHITE); bt.setTextSize(26); bt.setTypeface(Typeface.DEFAULT_BOLD);
+        ban.addView(bt);
+        TextView bs = new TextView(this);
+        bs.setText("Trails, power rings and pocket effects");
+        bs.setTextColor(0xFFFFE2D6); bs.setTextSize(14);
+        ban.addView(bs);
+        LinearLayout.LayoutParams bpp = new LinearLayout.LayoutParams(-1, -2);
+        bpp.topMargin = dp(16);
+        col.addView(ban, bpp);
+
+        // carrom card
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(18), dp(18), dp(18), dp(18));
+        card.setBackground(round(0xFF0E0E10, 24));
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView gi = new ImageView(this);
+        try { gi.setImageDrawable(getPackageManager().getApplicationIcon(REAL_PKG)); }
+        catch (Exception e) { if (logo != null) gi.setImageBitmap(BitmapFactory.decodeByteArray(logo, 0, logo.length)); }
+        row.addView(gi, new LinearLayout.LayoutParams(dp(66), dp(66)));
+        LinearLayout nc = new LinearLayout(this);
+        nc.setOrientation(LinearLayout.VERTICAL);
+        nc.setPadding(dp(14), 0, 0, 0);
+        TextView gn = new TextView(this);
+        gn.setText("Carrom Pool");
+        gn.setTextColor(Color.WHITE); gn.setTextSize(21); gn.setTypeface(Typeface.DEFAULT_BOLD);
+        nc.addView(gn);
+        LinearLayout sr = new LinearLayout(this);
+        sr.setGravity(Gravity.CENTER_VERTICAL);
+        dot = new View(this);
+        sr.addView(dot, new LinearLayout.LayoutParams(dp(9), dp(9)));
+        stat = new TextView(this);
+        stat.setTextColor(0xFFD9CFCB); stat.setTextSize(15);
+        stat.setPadding(dp(8), 0, 0, 0);
+        sr.addView(stat);
+        nc.addView(sr);
+        row.addView(nc, new LinearLayout.LayoutParams(0, -2, 1f));
+        card.addView(row);
 
         status = new TextView(this);
-        status.setTextColor(0xFFF2E9E4);
-        status.setTextSize(14);
-        status.setGravity(Gravity.CENTER);
-        status.setText("Login with your key");
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
-        sp.topMargin = dp(12);
-        col.addView(status, sp);
-
+        status.setTextColor(0xFF9A8A85); status.setTextSize(13);
+        status.setPadding(0, dp(12), 0, 0);
+        card.addView(status);
         bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         bar.setMax(100);
-        bar.setVisibility(View.INVISIBLE);
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(240), dp(8));
-        bp.topMargin = dp(10);
-        col.addView(bar, bp);
+        bar.setVisibility(View.GONE);
+        LinearLayout.LayoutParams bpr = new LinearLayout.LayoutParams(-1, dp(6));
+        bpr.topMargin = dp(8);
+        card.addView(bar, bpr);
 
         launch = new Button(this);
-        launch.setText("LAUNCH CARROM");
-        launch.setTextColor(Color.WHITE);
-        launch.setBackgroundColor(0xFFE50914);
-        launch.setEnabled(false);
-        launch.setAlpha(0.5f);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(240), dp(52));
-        lp.topMargin = dp(18);
-        col.addView(launch, lp);
+        launch.setText("Launch");
+        launch.setAllCaps(false);
+        launch.setTextColor(Color.WHITE); launch.setTextSize(18);
+        launch.setTypeface(Typeface.DEFAULT_BOLD);
+        launch.setBackground(round(0xFFB3120C, 26));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(56));
+        lp.topMargin = dp(16);
+        card.addView(launch, lp);
         launch.setOnClickListener(v -> onLaunch());
+        LinearLayout.LayoutParams cpp = new LinearLayout.LayoutParams(-1, -2);
+        cpp.topMargin = dp(18);
+        col.addView(card, cpp);
 
-        root.addView(col, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(sv, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
+        refreshStatus();
 
-        MazKeyOverlay.show(this, new MazKeyOverlay.Listener() {
+        keys = MazKeyOverlay.create(this, new MazKeyOverlay.Listener() {
             @Override public void onVerified(MazKeyAuth.KeyInfo info) {
                 verified = true;
-                launch.setEnabled(true);
-                launch.setAlpha(1f);
-                status.setText("Key verified. Ready to launch.");
+                setMarker(true);
+                if (pendingLaunch) { pendingLaunch = false; onLaunch(); }
             }
             @Override public void onExpired() {
                 verified = false;
-                launch.setEnabled(false);
-                launch.setAlpha(0.5f);
-                status.setText("Key expired");
+                setMarker(false);
+                pendingLaunch = false;
             }
+            @Override public void onCancelled() { pendingLaunch = false; }
         });
+    }
+
+    @Override protected void onResume() { super.onResume(); if (stat != null) refreshStatus(); }
+
+    private void refreshStatus() {
+        String v = null;
+        try { v = getPackageManager().getPackageInfo(REAL_PKG, 0).versionName; } catch (Exception ignored) {}
+        boolean ok = v != null;
+        stat.setText(ok ? "Installed \u00b7 " + v : "Not installed");
+        dot.setBackground(round(ok ? 0xFFFF3B1F : 0xFF777777, 5));
+        if (!busy) status.setText(ok ? "Ready" : "Install Carrom Pool from the Play Store first");
     }
 
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
@@ -153,7 +250,8 @@ public class MazLauncherActivity extends Activity {
     }
 
     private void onLaunch() {
-        if (!verified || busy) return;
+        if (busy) return;
+        if (!verified) { pendingLaunch = true; keys.showLogin(); return; }
         if (!carromInstalled()) {
             new AlertDialog.Builder(this)
                 .setTitle("Carrom Pool not found")
@@ -170,16 +268,21 @@ public class MazLauncherActivity extends Activity {
         launch.setEnabled(false);
         new Thread(() -> {
             try {
-                String pkg = prepareAndInstall();
+                final String pkg = prepareAndInstall();
+                setMarker(true);
                 say("Starting Carrom...");
-                boolean ok = BlackBoxCore.get().launchApk(pkg, USER);
-                if (!ok) say("Could not start Carrom. Try again.");
-                else ui.post(() -> bar.setVisibility(View.INVISIBLE));
+                ui.post(() -> {
+                    try {
+                        boolean ok = BlackBoxCore.get().launchApk(pkg, USER);
+                        if (!ok) say("Could not start Carrom. Tap Launch again.");
+                        else { bar.setVisibility(View.GONE); say("Ready"); }
+                    } catch (Throwable t) { say("Launch error: " + t); }
+                });
             } catch (Throwable t) {
-                say("Error: " + t.getMessage());
+                say("Error: " + t.getMessage()); Log.e("MazLauncher", "fail", t);
             } finally {
                 busy = false;
-                ui.post(() -> launch.setEnabled(verified));
+                ui.post(() -> launch.setEnabled(true));
             }
         }).start();
     }
@@ -191,6 +294,10 @@ public class MazLauncherActivity extends Activity {
         File apk = new File(dir, "carrom.apk");
         File extra = new File(dir, "extra");
         SharedPreferences sp = getSharedPreferences("maz", MODE_PRIVATE);
+        String known = sp.getString("pkg", null);
+        if (known != null && !apk.exists() && BlackBoxCore.get().isInstalled(known, USER)) {
+            return known;
+        }
 
         if (!apk.exists()) {
             say("Downloading Carrom files (first time only)...");
@@ -211,7 +318,7 @@ public class MazLauncherActivity extends Activity {
                         String low = name.toLowerCase();
                         File out = null;
                         if (low.endsWith(".apk")) out = new File(dir, "cand_" + name);
-                        else if (low.endsWith(".so") || low.endsWith(".dex")) out = new File(extra, name);
+                        
                         if (out == null) continue;
                         try (InputStream in = zf.getInputStream(e); OutputStream os = new FileOutputStream(out)) {
                             copy(in, os);
@@ -243,21 +350,8 @@ public class MazLauncherActivity extends Activity {
             sp.edit().putBoolean("needInstall", false).apply();
         }
 
-        // hook the MAZ libs into the virtual copy (the real Carrom is never touched)
-        say("Applying MAZ mods...");
-        File libDir = BEnvironment.getAppLibDir(pkg);
-        libDir.mkdirs();
-        for (String n : new String[]{"libHwMods.so", "libCrash.so"}) {
-            try (InputStream in = getAssets().open("libs/" + n); OutputStream os = new FileOutputStream(new File(libDir, n))) {
-                copy(in, os);
-            }
-        }
-        File[] ex = extra.listFiles();
-        if (ex != null) for (File f : ex) if (f.getName().endsWith(".so")) {
-            try (InputStream in = new java.io.FileInputStream(f); OutputStream os = new FileOutputStream(new File(libDir, f.getName()))) {
-                copy(in, os);
-            }
-        }
+        sp.edit().putString("pkg", pkg).apply();
+        apk.delete();   // the virtual space keeps its own copy: don't store the game twice
         return pkg;
     }
 
@@ -292,16 +386,20 @@ public class MazLauncherActivity extends Activity {
         if (c.getResponseCode() != 200) throw new Exception("Download failed (" + c.getResponseCode() + ")");
         long total = c.getContentLengthLong();
         long got = 0; int last = -1;
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
         try (InputStream in = c.getInputStream(); OutputStream os = new FileOutputStream(out)) {
             byte[] buf = new byte[65536]; int n;
             while ((n = in.read(buf)) > 0) {
-                os.write(buf, 0, n); got += n;
+                os.write(buf, 0, n); md.update(buf, 0, n); got += n;
                 if (total > 0) {
                     int pc = (int) (got * 100 / total);
                     if (pc != last) { last = pc; prog(pc); say("Downloading... " + pc + "%"); }
                 }
             }
         }
+        StringBuilder hx = new StringBuilder();
+        for (byte x : md.digest()) hx.append(String.format("%02x", x));
+        if (!hx.toString().equalsIgnoreCase(SHA256)) { out.delete(); throw new Exception("Downloaded file does not match (sha256)"); }
     }
 
     private static boolean isZip(File f) throws Exception {
