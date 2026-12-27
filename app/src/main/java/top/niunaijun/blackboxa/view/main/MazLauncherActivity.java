@@ -403,7 +403,9 @@ public class MazLauncherActivity extends Activity {
     }
 
     private static boolean isZip(File f) throws Exception {
-        try (InputStream in = new java.io.FileInputStream(f)) { return in.read() == 'P' && in.read() == 'K'; }
+        try (InputStream in = new java.io.FileInputStream(f)) { if (!(in.read() == 'P' && in.read() == 'K')) return false; }
+        // an APK is a zip too: only treat it as a wrapper zip when it has no AndroidManifest.xml
+        try (ZipFile zf = new ZipFile(f)) { return zf.getEntry("AndroidManifest.xml") == null; }
     }
     private static void copy(InputStream in, OutputStream os) throws Exception {
         byte[] buf = new byte[65536]; int n;
