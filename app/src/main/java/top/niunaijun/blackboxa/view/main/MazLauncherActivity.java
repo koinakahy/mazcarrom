@@ -556,6 +556,11 @@ public class MazLauncherActivity extends Activity {
                 final String pkg = prepareAndInstall();
                 setMarker(true);
                 say("Starting Carrom...");
+                // a leftover game process from the last run makes the next launch hang on the splash: clear it first
+                try {
+                    BlackBoxCore.get().stopPackage(pkg, USER);
+                    Thread.sleep(900);
+                } catch (Throwable ignored) {}
                 ui.post(() -> {
                     try {
                         boolean ok = BlackBoxCore.get().launchApk(pkg, USER);
