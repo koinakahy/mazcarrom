@@ -129,10 +129,19 @@ public final class MazKeyOverlay {
         act.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         final String saved = MazKeyAuth.getSavedKey(act);
         if (saved != null && saved.length() > 0) {
-            // silent re-check: card stays hidden unless the key no longer works
+            // a key that was verified before and has not run out is trusted right away (no waiting, no re-login on a slow network)
+            final MazKeyAuth.KeyInfo cached = MazKeyAuth.getCachedInfo(act);
+            if (cached != null) afterVerified(cached);
             MazKeyAuth.verify(act, saved, new MazKeyAuth.Callback() {
-                @Override public void onSuccess(MazKeyAuth.KeyInfo info) { afterVerified(info); }
-                @Override public void onError(String message) { if (autoCard) showCard(saved, message, ERR); else if (listener != null) listener.onExpired(); }
+                @Override public void onSuccess(MazKeyAuth.KeyInfo info) {
+                    if (cached == null) afterVerified(info);
+                }
+                @Override public void onError(String message) {
+                    boolean net = message != null && (message.startsWith("Network") || message.startsWith("Server error"));
+                    if (net && cached != null) return;           // keep going on a bad connection
+                    if (cached != null) { MazKeyAuth.logout(act); hideChip(); if (listener != null) listener.onExpired(); }
+                    if (autoCard) showCard(saved, message, ERR); else if (cached == null && listener != null) listener.onExpired();
+                }
             });
         } else if (autoCard) {
             showCard("", "", MUTED);

@@ -84,6 +84,7 @@ public final class MazKeyAuth {
                 try {
                     final KeyInfo info = verifyBlocking(app, rawKey);
                     saveKey(app, info.key);
+                    saveInfo(app, info);
                     MAIN.post(new Runnable() { @Override public void run() { cb.onSuccess(info); } });
                 } catch (final KeyException e) {
                     MAIN.post(new Runnable() { @Override public void run() { cb.onError(e.getMessage()); } });
@@ -96,12 +97,26 @@ public final class MazKeyAuth {
         });
     }
 
+    private static void saveInfo(Context c, KeyInfo i) {
+        prefs(c).edit().putLong("ci_act", i.activatedAt).putLong("ci_exp", i.expiresAt)
+            .putLong("ci_off", i.serverOffset).putString("ci_key", i.key).apply();
+    }
+
+    /** Last successfully verified key, if it has not run out yet (works offline / when the server is slow). */
+    static KeyInfo getCachedInfo(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        String k = p.getString("ci_key", null);
+        if (k == null || !k.equals(p.getString(PREF_KEY, ""))) return null;
+        KeyInfo i = new KeyInfo(k, p.getLong("ci_act", 0), p.getLong("ci_exp", 0), p.getLong("ci_off", 0));
+        return i.millisLeft() > 0 ? i : null;
+    }
+
     public static String getSavedKey(Context ctx) {
         return prefs(ctx).getString(PREF_KEY, "");
     }
 
     public static void logout(Context ctx) {
-        prefs(ctx).edit().remove(PREF_KEY).apply();
+        prefs(ctx).edit().remove(PREF_KEY).remove("ci_key").apply();
     }
 
     // ---- internals ------------------------------------------------------

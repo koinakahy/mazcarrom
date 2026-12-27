@@ -464,20 +464,55 @@ public class MazLauncherActivity extends Activity {
         return wrap(col);
     }
 
+    // microG (open source Google services) installed into the virtual space; credit: WhySoXlox
+    private static final String[][] MICROG = {
+        {"https://github.com/microg/GmsCore/releases/download/v0.3.18.252432/com.google.android.gms-252432036.apk", "com.google.android.gms", "108520063", "1094fa60ace2367ac52bd08d1bd4f33fa8144ba930e355121b28234b8ebbf382"},
+        {"https://github.com/microg/GsfProxy/releases/download/v0.1.0/GsfProxy.apk", "com.google.android.gsf", "21872", "86891b174301f06a1c84187b545a0a2a57044c6b768f3e84e865908743349692"},
+        {"https://github.com/microg/GmsCore/releases/download/v0.3.18.252432/com.android.vending-84022636.apk", "com.android.vending", "4212484", "3f1bde2f72bca746fbb53b61a32c2a85fcb026f886ee96d6fe9a05de9a6c6d5b"},
+    };
+
     private void installGms() {
         gmsStat.setText("Installing... please wait");
         new Thread(() -> {
             String msg;
             try {
-                if (BlackBoxCore.get().isInstallGms(USER)) msg = "Google services already installed";
-                else {
-                    InstallResult r = BlackBoxCore.get().installGms(USER);
-                    msg = r.success ? "Google services installed" : "Failed: " + r.msg;
+                for (int i = 0; i < MICROG.length; i++) {
+                    String[] m = MICROG[i];
+                    final int n = i + 1;
+                    ui.post(() -> gmsStat.setText("Downloading Google services " + n + "/3..."));
+                    File f = new File(getCacheDir(), "microg-" + m[1] + ".apk");
+                    boolean good = f.exists() && f.length() == Long.parseLong(m[2]) && m[3].equalsIgnoreCase(sha256(f));
+                    if (!good) {
+                        expectSha = null;           // hash is checked right below
+                        download(m[0], f);
+                        if (f.length() != Long.parseLong(m[2]) || !m[3].equalsIgnoreCase(sha256(f))) {
+                            f.delete();
+                            throw new Exception("download corrupt, try again");
+                        }
+                    }
+                    ui.post(() -> gmsStat.setText("Installing " + n + "/3..."));
+                    if (BlackBoxCore.get().isInstalled(m[1], USER)) BlackBoxCore.get().uninstallPackageAsUser(m[1], USER);
+                    InstallResult r = BlackBoxCore.get().installPackageAsUser(f, USER);
+                    if (!r.success) throw new Exception(m[1] + ": " + r.msg);
                 }
+                msg = "Google services (microG) installed. Restart the game, then try Google login.";
             } catch (Throwable t) { msg = "Failed: " + t.getMessage(); }
-            final String m = msg;
-            ui.post(() -> gmsStat.setText(m));
+            final String mm = msg;
+            ui.post(() -> gmsStat.setText(mm));
         }).start();
+    }
+
+    private static String sha256(File f) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            try (InputStream in = new java.io.FileInputStream(f)) {
+                byte[] buf = new byte[65536]; int n;
+                while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+            }
+            StringBuilder hx = new StringBuilder();
+            for (byte x : md.digest()) hx.append(String.format("%02x", x));
+            return hx.toString();
+        } catch (Exception e) { return null; }
     }
 
     private boolean canOverlay() { return android.provider.Settings.canDrawOverlays(this); }
