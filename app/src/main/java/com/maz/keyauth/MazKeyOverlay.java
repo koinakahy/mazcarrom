@@ -84,6 +84,8 @@ public final class MazKeyOverlay {
 
     public boolean isVerified() { return chipInfo != null; }
 
+    public long millisLeft() { return chipInfo == null ? 0 : chipInfo.millisLeft(); }
+
 
     // palette
     private static final int CARD = 0xFF000000;

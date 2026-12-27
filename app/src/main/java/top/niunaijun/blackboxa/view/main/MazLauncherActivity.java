@@ -98,7 +98,7 @@ public class MazLauncherActivity extends Activity {
         sv.setVerticalScrollBarEnabled(false);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(18), dp(78), dp(18), dp(30));
+        col.setPadding(dp(18), dp(78), dp(18), dp(120));
         sv.addView(col, new ViewGroup.LayoutParams(-1, -2));
 
         // header
@@ -194,7 +194,7 @@ public class MazLauncherActivity extends Activity {
         card.addView(bar, bpr);
 
         launch = new Button(this);
-        launch.setText("Launch");
+        launch.setText(canOverlay() ? "Launch" : "Setup");
         launch.setAllCaps(false);
         launch.setTextColor(Color.WHITE); launch.setTextSize(18);
         launch.setTypeface(Typeface.DEFAULT_BOLD);
@@ -207,7 +207,34 @@ public class MazLauncherActivity extends Activity {
         cpp.topMargin = dp(18);
         col.addView(card, cpp);
 
-        root.addView(sv, new FrameLayout.LayoutParams(-1, -1));
+        pages = new View[]{sv, buildKeyPage(), buildSellerPage(), buildMorePage()};
+        for (View pg : pages) root.addView(pg, new FrameLayout.LayoutParams(-1, -1));
+        // bottom nav
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setGravity(Gravity.CENTER);
+        nav.setPadding(dp(8), dp(8), dp(8), dp(8));
+        nav.setBackground(round(0xFF1A1214, 36));
+        String[] names = {"Home", "Key", "Seller", "More"};
+        String[] glyph = {"\u2302", "\u26BF", "\u263A", "\u22EF"};
+        navItems = new TextView[4];
+        for (int i = 0; i < 4; i++) {
+            final int idx = i;
+            TextView t = new TextView(this);
+            t.setText(glyph[i] + "\n" + names[i]);
+            t.setGravity(Gravity.CENTER);
+            t.setTextSize(12);
+            t.setPadding(dp(8), dp(6), dp(8), dp(6));
+            t.setOnClickListener(v -> showPage(idx));
+            navItems[i] = t;
+            nav.addView(t, new LinearLayout.LayoutParams(dp(78), -2));
+        }
+        FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(-2, -2);
+        np.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        np.bottomMargin = dp(18);
+        root.addView(nav, np);
+        showPage(0);
+        ui.post(tickKey);
         setContentView(root);
         refreshStatus();
 
@@ -229,12 +256,233 @@ public class MazLauncherActivity extends Activity {
     @Override protected void onResume() { super.onResume(); if (stat != null) refreshStatus(); }
 
     private void refreshStatus() {
+        launch.setText(canOverlay() ? "Launch" : "Setup");
         String v = null;
         try { v = getPackageManager().getPackageInfo(REAL_PKG, 0).versionName; } catch (Exception ignored) {}
         boolean ok = v != null;
         stat.setText(ok ? "Installed \u00b7 " + v : "Not installed");
         dot.setBackground(round(ok ? 0xFFFF3B1F : 0xFF777777, 5));
         if (!busy) status.setText(ok ? "Ready" : "Install Carrom Pool from the Play Store first");
+    }
+
+
+    private View[] pages;
+    private TextView[] navItems;
+    private TextView keyTimer, keyState;
+    private TextView gmsStat;
+
+    private void showPage(int i) {
+        for (int k = 0; k < pages.length; k++) {
+            pages[k].setVisibility(k == i ? View.VISIBLE : View.GONE);
+            navItems[k].setTextColor(k == i ? 0xFFFF3B1F : 0xFF8A7A75);
+            navItems[k].setBackground(k == i ? round(0xFF3A0E0A, 26) : null);
+        }
+    }
+
+    private final Runnable tickKey = new Runnable() {
+        @Override public void run() {
+            if (keyTimer != null && keys != null) {
+                long ms = keys.millisLeft();
+                if (ms > 0) {
+                    keyTimer.setText(MazKeyOverlay.formatLeft(ms));
+                    keyState.setText("Key active");
+                } else {
+                    keyTimer.setText("--");
+                    keyState.setText("No active key. Tap Launch to log in.");
+                }
+            }
+            ui.postDelayed(this, 1000);
+        }
+    };
+
+    private LinearLayout pageBase(String heading) {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(18), dp(78), dp(18), dp(120));
+        TextView h = new TextView(this);
+        h.setText(heading);
+        h.setTextColor(Color.WHITE); h.setTextSize(26); h.setTypeface(Typeface.DEFAULT_BOLD);
+        col.addView(h);
+        return col;
+    }
+    private ScrollView wrap(LinearLayout col) {
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setBackgroundColor(0xFF000000);
+        sv.addView(col, new ViewGroup.LayoutParams(-1, -2));
+        return sv;
+    }
+    private LinearLayout cardBox() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(20), dp(20), dp(20), dp(20));
+        c.setBackground(round(0xFF0E0E10, 24));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(16);
+        c.setLayoutParams(lp);
+        return c;
+    }
+    private TextView tv(String t, int size, int color, boolean bold) {
+        TextView x = new TextView(this);
+        x.setText(t); x.setTextSize(size); x.setTextColor(color);
+        if (bold) x.setTypeface(Typeface.DEFAULT_BOLD);
+        return x;
+    }
+    private Bitmap asset(String n) {
+        try (InputStream in = getAssets().open(n)) { return BitmapFactory.decodeStream(in); } catch (Exception e) { return null; }
+    }
+    private Button redBtn(String t) {
+        Button b = new Button(this);
+        b.setText(t); b.setAllCaps(false); b.setTextColor(Color.WHITE);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setBackground(round(0xFFB3120C, 22));
+        return b;
+    }
+    private void open(String url) {
+        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception e) { say("Could not open link"); }
+    }
+
+    private View buildKeyPage() {
+        LinearLayout col = pageBase("Key");
+        LinearLayout c = cardBox();
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView vip = tv("VIP MEMBERSHIP", 22, 0xFFFFC94D, true);
+        vip.setLetterSpacing(0.15f);
+        c.addView(vip);
+        keyState = tv("No active key", 13, 0xFF9A8A85, false);
+        keyState.setPadding(0, dp(6), 0, dp(14));
+        c.addView(keyState);
+        keyTimer = tv("--", 30, 0xFFFF7A18, true);
+        keyTimer.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        c.addView(keyTimer);
+        TextView sold = tv("Sold to you by @mazmodz", 14, 0xFFF2E9E4, false);
+        sold.setPadding(0, dp(18), 0, 0);
+        c.addView(sold);
+        col.addView(c);
+        return wrap(col);
+    }
+
+    private View buildSellerPage() {
+        LinearLayout col = pageBox("Seller");
+        return wrap(col);
+    }
+    private LinearLayout pageBox(String heading) {
+        LinearLayout col = pageBase(heading);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(14), dp(16), dp(14));
+        row.setBackground(round(0xFF0E0E10, 24));
+        ImageView lg = new ImageView(this);
+        if (MazAssets.LOGO != null) lg.setImageBitmap(BitmapFactory.decodeByteArray(MazAssets.LOGO, 0, MazAssets.LOGO.length));
+        row.addView(lg, new LinearLayout.LayoutParams(dp(56), dp(56)));
+        View sp = new View(this);
+        row.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
+        row.addView(tv("MAZ MODZ", 20, Color.WHITE, true));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(16);
+        col.addView(row, lp);
+        row.setOnClickListener(v -> showSellerDialog());
+        return col;
+    }
+
+    private void contactRow(LinearLayout parent, String icon, String text, String url) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView ic = new ImageView(this);
+        ic.setImageBitmap(asset(icon));
+        r.addView(ic, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        TextView t = tv(text, 16, Color.WHITE, false);
+        t.setPadding(dp(12), 0, 0, 0);
+        r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        Button b = redBtn("Open");
+        b.setOnClickListener(v -> open(url));
+        r.addView(b, new LinearLayout.LayoutParams(dp(84), dp(42)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(18);
+        parent.addView(r, lp);
+    }
+
+    private void showSellerDialog() {
+        final android.app.Dialog dlg = new android.app.Dialog(this);
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        FrameLayout fl = new FrameLayout(this);
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        c.setPadding(dp(22), dp(26), dp(22), dp(24));
+        c.setBackground(round(0xFF0E0E10, 24));
+        ImageView lg = new ImageView(this);
+        if (MazAssets.LOGO != null) lg.setImageBitmap(BitmapFactory.decodeByteArray(MazAssets.LOGO, 0, MazAssets.LOGO.length));
+        c.addView(lg, new LinearLayout.LayoutParams(dp(110), dp(110)));
+        TextView nm = tv("MAZ MODZ", 22, Color.WHITE, true);
+        nm.setPadding(0, dp(8), 0, dp(4));
+        c.addView(nm);
+        contactRow(c, "ic_telegram.png", "@gojo308", "https://t.me/gojo308");
+        contactRow(c, "ic_whatsapp.png", "+91 7275800939", "https://wa.me/917275800939");
+        fl.addView(c, new FrameLayout.LayoutParams(dp(320), -2));
+        TextView x = tv("\u2715", 20, Color.WHITE, true);
+        x.setGravity(Gravity.CENTER);
+        x.setBackground(round(0xFF2A1210, 20));
+        x.setOnClickListener(v -> dlg.dismiss());
+        FrameLayout.LayoutParams xp = new FrameLayout.LayoutParams(dp(40), dp(40));
+        xp.gravity = Gravity.TOP | Gravity.END;
+        xp.topMargin = dp(10); xp.rightMargin = dp(10);
+        fl.addView(x, xp);
+        dlg.setContentView(fl);
+        if (dlg.getWindow() != null) dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        dlg.show();
+    }
+
+    private View buildMorePage() {
+        LinearLayout col = pageBase("More");
+        LinearLayout c = cardBox();
+        TextView t = tv("Telegram channel", 18, Color.WHITE, true);
+        c.addView(t);
+        TextView l = tv("t.me/mazmodz", 14, 0xFF9A8A85, false);
+        l.setPadding(0, dp(4), 0, dp(12));
+        c.addView(l);
+        Button join = redBtn("Join");
+        join.setOnClickListener(v -> open("https://t.me/mazmodz"));
+        c.addView(join, new LinearLayout.LayoutParams(-1, dp(48)));
+        col.addView(c);
+
+        LinearLayout g = cardBox();
+        g.addView(tv("Google services", 18, Color.WHITE, true));
+        TextView gd = tv("Lets you sign in with Google inside the game.", 14, 0xFF9A8A85, false);
+        gd.setPadding(0, dp(4), 0, dp(8));
+        g.addView(gd);
+        gmsStat = tv("", 13, 0xFFFF7A18, false);
+        gmsStat.setPadding(0, 0, 0, dp(10));
+        g.addView(gmsStat);
+        Button gb = redBtn("Install Google services");
+        gb.setOnClickListener(v -> installGms());
+        g.addView(gb, new LinearLayout.LayoutParams(-1, dp(48)));
+        col.addView(g);
+        return wrap(col);
+    }
+
+    private void installGms() {
+        gmsStat.setText("Installing... please wait");
+        new Thread(() -> {
+            String msg;
+            try {
+                if (BlackBoxCore.get().isInstallGms(USER)) msg = "Google services already installed";
+                else {
+                    InstallResult r = BlackBoxCore.get().installGms(USER);
+                    msg = r.success ? "Google services installed" : "Failed: " + r.msg;
+                }
+            } catch (Throwable t) { msg = "Failed: " + t.getMessage(); }
+            final String m = msg;
+            ui.post(() -> gmsStat.setText(m));
+        }).start();
+    }
+
+    private boolean canOverlay() { return android.provider.Settings.canDrawOverlays(this); }
+    private void openOverlaySettings() {
+        Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
+        startActivity(i);
     }
 
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
@@ -251,6 +499,7 @@ public class MazLauncherActivity extends Activity {
 
     private void onLaunch() {
         if (busy) return;
+        if (!canOverlay()) { openOverlaySettings(); return; }
         if (!verified) { pendingLaunch = true; keys.showLogin(); return; }
         if (!carromInstalled()) {
             new AlertDialog.Builder(this)
