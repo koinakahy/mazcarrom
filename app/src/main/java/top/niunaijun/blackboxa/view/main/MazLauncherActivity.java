@@ -53,9 +53,10 @@ import top.niunaijun.blackbox.entity.pm.InstallResult;
 public class MazLauncherActivity extends Activity {
     private static final String REAL_PKG = "com.miniclip.carrom";
     private static final String PLAY_URL = "https://play.google.com/store/apps/details?id=" + REAL_PKG;
-    private static final String RELEASE_API = "https://api.github.com/repos/koinakahy/Nakrbwws/releases/tags/Carromm";
+    private static final String RELEASE_API = "https://api.github.com/repos/koinakahy/Pichkari-wabaa/releases/tags/Carrom";
     private static final int USER = 0;
-    private static final String SHA256 = "1ec75c07820e820b2c9f9dec0d131bb172558aa69121743ed8dddb3fc8ae3556";
+    private String expectSha = null;
+    private String assetId = "";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private TextView status;
@@ -544,13 +545,17 @@ public class MazLauncherActivity extends Activity {
         File extra = new File(dir, "extra");
         SharedPreferences sp = getSharedPreferences("maz", MODE_PRIVATE);
         String known = sp.getString("pkg", null);
-        if (known != null && !apk.exists() && BlackBoxCore.get().isInstalled(known, USER)) {
+        String url = null;
+        try { url = findAssetUrl(); } catch (Exception e) { if (known == null) throw e; }
+        boolean fresh = url != null && !assetId.equals(sp.getString("asset", ""));
+        if (known != null && !fresh && !apk.exists() && BlackBoxCore.get().isInstalled(known, USER)) {
             return known;
         }
+        if (fresh) { apk.delete(); }
 
         if (!apk.exists()) {
-            say("Downloading Carrom files (first time only)...");
-            String url = findAssetUrl();
+            if (url == null) throw new Exception("No internet / release not reachable");
+            say("Downloading Carrom files...");
             File dl = new File(dir, "download.tmp");
             download(url, dl);
             say("Preparing...");
@@ -599,7 +604,7 @@ public class MazLauncherActivity extends Activity {
             sp.edit().putBoolean("needInstall", false).apply();
         }
 
-        sp.edit().putString("pkg", pkg).apply();
+        sp.edit().putString("pkg", pkg).putString("asset", assetId).apply();
         apk.delete();   // the virtual space keeps its own copy: don't store the game twice
         return pkg;
     }
@@ -613,17 +618,21 @@ public class MazLauncherActivity extends Activity {
         ByteArrayOutputStream bo = new ByteArrayOutputStream();
         try (InputStream in = c.getInputStream()) { copy(in, bo); }
         JSONArray assets = new JSONObject(bo.toString("UTF-8")).getJSONArray("assets");
-        String zip = null, any = null;
+        JSONObject pick = null, zipA = null, anyA = null;
         for (int i = 0; i < assets.length(); i++) {
             JSONObject a = assets.getJSONObject(i);
             String n = a.getString("name").toLowerCase();
-            String u = a.getString("browser_download_url");
-            if (n.endsWith(".apk")) return u;
-            if (n.endsWith(".zip") && zip == null) zip = u;
-            if (any == null) any = u;
+            if (n.endsWith(".apk")) { pick = a; break; }
+            if (n.endsWith(".zip") && zipA == null && !n.startsWith("source")) zipA = a;
+            if (anyA == null) anyA = a;
         }
-        if (zip != null) return zip;
-        if (any != null) return any;
+        if (pick == null) pick = zipA != null ? zipA : anyA;
+        if (pick != null) {
+            assetId = pick.optString("id") + ":" + pick.optString("updated_at") + ":" + pick.optString("size");
+            String dg = pick.optString("digest", "");
+            expectSha = dg.startsWith("sha256:") ? dg.substring(7) : null;
+            return pick.getString("browser_download_url");
+        }
         throw new Exception("No file found in the Carrom release");
     }
 
@@ -648,7 +657,7 @@ public class MazLauncherActivity extends Activity {
         }
         StringBuilder hx = new StringBuilder();
         for (byte x : md.digest()) hx.append(String.format("%02x", x));
-        if (!hx.toString().equalsIgnoreCase(SHA256)) { out.delete(); throw new Exception("Downloaded file does not match (sha256)"); }
+        if (expectSha != null && !hx.toString().equalsIgnoreCase(expectSha)) { out.delete(); throw new Exception("Downloaded file does not match (sha256)"); }
     }
 
     private static boolean isZip(File f) throws Exception {
